@@ -4014,6 +4014,18 @@ function hashUidToNumber(uid){
 function callDisplayCode(callId){
   return String(callId).replace(/[^a-zA-Z0-9]/g,'').slice(-8).toUpperCase();
 }
+// اسم قناة Agora لازم ميتعديش 64 بايت — و callId عبارة عن يوزر آيديز فايربيز مضمومة لبعض (28 حرف لكل واحد)،
+// فبيطلع أطول من 64 بايت و Agora بيرفضه (وده كان سبب "تعذر الدخول على المكالمة" اللي بيحصل كل مرة).
+// الحل: نحوّل الـ callId لهاش قصير وثابت (نفس المدخل بيدي نفس الناتج دايمًا) ونستخدمه كاسم قناة بدل الأصلي.
+function shortChannelId(callId){
+  let h1=0, h2=0; const s=String(callId);
+  for(let i=0;i<s.length;i++){
+    const c=s.charCodeAt(i);
+    h1=(Math.imul(31,h1)+c)|0;
+    h2=(Math.imul(131,h2)+c)|0;
+  }
+  return 'c_'+(h1>>>0).toString(36)+(h2>>>0).toString(36);
+}
 
 /* ---------- بيجيب توكن دخول من سيرفر التوكنات (Vercel/Val). لازم يتنفذ قبل أي join على Agora ---------- */
 async function fetchAgoraToken(channel, numericUid){
@@ -4139,7 +4151,7 @@ function bindCallSheetActions(){
 /* =====[ إنشاء الغرفة (المعلمة فقط) — Transaction لمنع أكتر من مكالمة نشطة لنفس المعلمة ولمنع Race Conditions ]===== */
 async function createCallRoomFlow(ctx){
   const {callId, teacherId, studentId} = ctx;
-  const channel = 'channel_'+callId;
+  const channel = shortChannelId(callId);
   try{
     // قفل ذري: يمنع إنشاء أكتر من مكالمة نشطة لنفس المعلمة، حتى لو ضغطت على "إنشاء" من جهازين/تابين في نفس اللحظة
     const lockRef = db.ref('activeTeacherCalls/'+teacherId);
@@ -4173,7 +4185,7 @@ async function sendCallInvite(ctx){
   try{
     await db.ref('calls/'+callId).update({ status:'invited' });
     const chatId = pairId(teacherId, studentId);
-    const channel = 'channel_'+callId;
+    const channel = shortChannelId(callId);
     await db.ref('chatThreads/'+chatId+'/messages').push({
       senderUid: state.user.uid, type:'call_invite', callId, channel,
       text:'تمت دعوتك إلى مكالمة صوتية.', ts: firebase.database.ServerValue.TIMESTAMP, read:false
